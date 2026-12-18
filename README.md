@@ -1,28 +1,56 @@
 # 🧮 RiskBento
 
-Offline scenario math for isolated, **linear USDT perpetuals**. Python 3.9+, no exchange access, credentials, or order commands.
+**在同一套假设下，算清逐仓永续的止损亏损、盈亏比和可承受数量。** 只计算 USDT 线性永续的离线情景；不连交易所、不读持仓、不下单、不估算强平。
+
+[English quick reference](#english-quick-reference) · [示例持仓](examples/positions.json) · [风险预算示例](examples/risk-budget.json)
+
+## 🚀 60 秒上手
+
+需要 Git 和 Python 3.9+。Windows 可使用 `py -3`。样例均为虚构数据，不是交易点位。
 
 ```sh
+git clone https://github.com/BuBuXSY/RiskBento.git
+cd RiskBento
 python3 riskbento.py examples/positions.json
-python3 -m unittest discover -s tests -v
-```
-
-- `account_equity_usdt`: account equity used for the percentage denominator, not margin.
-- Each position: `symbol` (BASE-USDT-SWAP), `side` (long/short), `entry`, `quantity` in **base asset units** (not contract count, e.g. 0.01 BTC), `leverage`, `stop`, `entry_fee_bps`, `exit_fee_bps`, `slippage_bps`. Optional `target` and nonnegative `funding_cost_usdt` (assumed zero if omitted). Use decimal strings for exact input. Base quantity = contracts × verified base units per contract for base-denominated contract sizes; don't guess this value. 1 bp = 0.01%.
-- `entry` is an assumed filled entry; you can embed expected entry slippage yourself. The scenario applies adverse exit slippage to the stop and target independently, fees to each filled notional, and subtracts the declared funding cost. The target is a full-position move, not a staggered take-profit plan. Reported PnL includes entry fees even for a position you already hold: enter zero if you only want forward costs and wish to exclude a sunk entry fee.
-- Position notional divided by leverage is a **simple initial-margin illustration**, not an exchange margin quote or max loss. The tool adds simultaneous stop losses, highlighting same-side BTC/ETH. It does not assume one position offsets another, nor cap stop risk at posted margin.
-- Stops may fill worse than the model or fail to execute before liquidation; exchange mark price, fees, tiered maintenance margin and liquidation rules aren't modeled. Not a signal or a recommendation.
-
-## 中文
-
-逐仓 USDT 线性永续情景计算：按输入的成交均价、标的资产数量及止损计算计划亏损、权益占比、净盈亏比。BTC 和 ETH 同方向仓位另外汇总，不能当作风险分散。止损情景不是最大亏损或强平价，并不发单。
-
-## 🎯 Size by scenario risk budget
-
-```sh
 python3 riskbento.py --size examples/risk-budget.json
 ```
 
-Supply account equity, `risk_budget_pct` (1 for 1%), `quantity_step` in base units, and a single `position` without `quantity`. The tool calculates the stop scenario's per-unit loss including adverse exit slippage and entry/exit fees, reserves the supplied fixed funding cost, then rounds the resulting quantity down to the user's step. If one step does not fit within the budget, it returns zero. Funding entered for sizing is a **fixed USDT allowance**, not a rate times notional. The step is user-provided; this command does not verify exchange minimum quantity/notional, margin eligibility or liquidation risk, and never routes orders.
+### 1️⃣ 已知数量：止损会亏多少？
 
-中文：按权益和可承受亏损比例计算数量，预留预估资金费，再向下取整到用户给定的数量步长。仅为情景计算，不是下单数量建议，需自行核对合约乘数和最小下单量。
+持仓示例的账户权益为 **1,000 USDT**。BTC 与 ETH 各有一笔同向多仓。按示例滑点和手续费，两笔同时止损合计 **21.96951 USDT（权益的 2.196951%）**。BTC 的止损价是 49,000，而示例成交价是 48,951；两者不同。
+
+| 输出字段 | 怎么读 |
+| --- | --- |
+| `stop_loss_usdt` | 模拟止损成交后，计入费用和资金费的亏损。 |
+| `stop_loss_pct_account_equity` | 亏损 ÷ 账户权益，**不是**亏损 ÷ 逐仓保证金。 |
+| `target.net_reward_to_risk` | 模拟目标成交后净收益 ÷ 模拟止损亏损；目标不是分批止盈。未提供目标时不输出该组字段。 |
+| `same_side_btc_eth` | BTC/ETH 两边同方向的合计情景风险，不将它们当作对冲。 |
+| `all_positions_stop_loss_usdt` | 所有仓位都按各自止损情景成交的损失合计，不是组合最大亏损。 |
+
+### 2️⃣ 先定预算：最多能模拟多少数量？
+
+预算示例输入权益 **1,000 USDT**、预算 **1%**、数量步长 **0.001 BTC**。计入止损滑点、手续费和 **0.25 USDT** 资金费预留后，向下取整得到 **0.008 BTC**，模拟止损亏 **9.037804 USDT**，预算剩 **0.962196 USDT**；再加一步到 0.009 BTC 就超预算。预算不足一个步长时输出数量 0，`position` 为 `null`。
+
+## 📋 换成自己的数据
+
+把一个样例复制到**仓库之外**的私有目录，用文本编辑器修改，然后把路径传给命令。不要把真实仓位或账户数据提交到 Git。
+
+| 填什么 | 口径 |
+| --- | --- |
+| `account_equity_usdt` | 作为风险占比的分母。示例用账户权益，不用可用保证金。 |
+| `symbol`、`side` | `BASE-USDT-SWAP` 和 `long` / `short`。 |
+| `entry`、`stop`、`target` | 已成交或假设成交的均价、止损价、可选目标价。多单的止损低于均价，空单的止损高于均价；目标方向相反。 |
+| `quantity`、`leverage` | 持仓模式填标的资产数量（如 0.01 BTC），**不是张数**；如交易所用张数，先核对合约乘数再换算。杠杆只用于示意初始保证金。 |
+| `entry_fee_bps`、`exit_fee_bps`、`slippage_bps` | 1 bp = 0.01%。费用分别按进出场成交名义金额计算；滑点加在退出价的不利方向。若只评估已有仓位的未来成本，可把已发生的开仓费用设为 0。 |
+| `funding_cost_usdt` | 可选固定费用，默认 0；预算模式这是固定 USDT 预留，不是随仓位变动的费率。 |
+| `risk_budget_pct`、`quantity_step` | 只在预算模式填，`1` 代表 1%，步长用标的资产单位；嵌套 `position` **不填** `quantity`。 |
+
+## ⚠️ 模型不覆盖什么
+
+真实成交可能偏离模拟，且标记价触发、跳空、盘口滑点、维持保证金档位和强平都没有建模。逐仓不保证能先于强平成交。工具不校验交易所最小下单金额、最小数量或保证金是否充足；输出不是交易建议、订单数量或实际最大亏损。
+
+## English quick reference
+
+`riskbento.py SCENARIO` estimates stop loss, equity risk and net reward-to-risk for isolated linear USDT perpetual positions. `riskbento.py --size SCENARIO` applies a user-defined risk budget and rounds the illustrative base-asset quantity down to the specified step. It never places orders, verifies venue limits, or estimates liquidation.
+
+Run the fixture tests: `python3 -m unittest discover -s tests -v`.
