@@ -16,3 +16,13 @@ python3 -m unittest discover -s tests -v
 ## 中文
 
 逐仓 USDT 线性永续情景计算：按输入的成交均价、标的资产数量及止损计算计划亏损、权益占比、净盈亏比。BTC 和 ETH 同方向仓位另外汇总，不能当作风险分散。止损情景不是最大亏损或强平价，并不发单。
+
+## 🎯 Size by scenario risk budget
+
+```sh
+python3 riskbento.py --size examples/risk-budget.json
+```
+
+Supply account equity, `risk_budget_pct` (1 for 1%), `quantity_step` in base units, and a single `position` without `quantity`. The tool calculates the stop scenario's per-unit loss including adverse exit slippage and entry/exit fees, reserves the supplied fixed funding cost, then rounds the resulting quantity down to the user's step. If one step does not fit within the budget, it returns zero. Funding entered for sizing is a **fixed USDT allowance**, not a rate times notional. The step is user-provided; this command does not verify exchange minimum quantity/notional, margin eligibility or liquidation risk, and never routes orders.
+
+中文：按权益和可承受亏损比例计算数量，预留预估资金费，再向下取整到用户给定的数量步长。仅为情景计算，不是下单数量建议，需自行核对合约乘数和最小下单量。
