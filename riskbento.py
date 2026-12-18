@@ -136,9 +136,46 @@ def calculate(data):
             "execution_guaranteed": False, "liquidation_estimated": False}
 
 
+def size_for_budget(data):
+    if not isinstance(data, dict) or set(data) != {
+        "account_equity_usdt", "risk_budget_pct", "quantity_step", "position"
+    }:
+        raise ValueError("sizing requires equity, risk_budget_pct, quantity_step and one position")
+    account = number(data["account_equity_usdt"], "account_equity_usdt", positive=True)
+    risk_pct = number(data["risk_budget_pct"], "risk_budget_pct", maximum=D(100), positive=True)
+    step = number(data["quantity_step"], "quantity_step", positive=True)
+    template = data["position"]
+    if not isinstance(template, dict) or "quantity" in template:
+        raise ValueError("do not provide a position quantity in sizing mode")
+    fixed_funding = number(template.get("funding_cost_usdt", 0), "funding_cost_usdt")
+    _, loss_per_unit = position(dict(template, quantity=1, funding_cost_usdt=0), account)
+    budget = account * risk_pct / 100
+    available = max(D(0), budget - fixed_funding)
+    cap = D("1e12")
+    # All operands have finite decimal representations. Compare exact incremental loss.
+    count_budget = available // (loss_per_unit * step)
+    count_limit = cap // step
+    quantity = min(count_budget, count_limit) * step
+    row, loss = position(dict(template, quantity=quantity), account) if quantity else (None, D(0))
+    return {
+        "schema_version": 1, "mode": "illustrative_risk_budget",
+        "account_equity_usdt": decimal_string(account, 12),
+        "risk_budget_pct": decimal_string(risk_pct, 12),
+        "risk_budget_usdt": decimal_string(budget, 12),
+        "quantity_step_base": decimal_string(step, 12),
+        "quantity_from_risk_budget_base": decimal_string(quantity, 12),
+        "limited_by_numeric_model_cap": count_budget > count_limit,
+        "modeled_stop_loss_usdt": decimal_string(loss, 12),
+        "risk_budget_remaining_usdt": decimal_string(budget - loss, 12),
+        "position": row, "exchange_limits_verified": False,
+        "execution_guaranteed": False, "liquidation_estimated": False,
+    }
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scenario", help="local JSON file path")
+    parser.add_argument("--size", action="store_true", help="calculate size from a local risk budget")
     args = parser.parse_args(argv)
     try:
         with Path(args.scenario).open("rb") as source:
@@ -148,7 +185,7 @@ def main(argv=None):
         data = json.loads(raw, parse_float=D, parse_constant=reject_constant, object_pairs_hook=unique)
         with localcontext() as ctx:
             ctx.prec = 80
-            report = calculate(data)
+            report = size_for_budget(data) if args.size else calculate(data)
     except OSError:
         print("RiskBento: could not read the scenario", file=sys.stderr)
         return 2

@@ -1,0 +1,17 @@
+{
+  "account_equity_usdt": "1000",
+  "risk_budget_pct": "1",
+  "quantity_step": "0.001",
+  "position": {
+    "symbol": "BTC-USDT-SWAP",
+    "side": "long",
+    "entry": "50000",
+    "leverage": "5",
+    "stop": "49000",
+    "target": "53000",
+    "entry_fee_bps": "5",
+    "exit_fee_bps": "5",
+    "slippage_bps": "10",
+    "funding_cost_usdt": "0.25"
+  }
+}
